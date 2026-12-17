@@ -782,7 +782,7 @@
       </div>
     `).join('');
 
-    // 2. Clean Printable Draft Form (Zero raw JSON!)
+    // 2. Clean Printable Draft Form (Workable & Honest)
     const activityMap = {
       manufacturer: 'Food Manufacturer / Homemade',
       repacker: 'Repacker / Relabeller',
@@ -795,24 +795,71 @@
       interstate: 'Inter-State B2B Supply',
       import_export: 'Import / Export'
     };
-    els.panes.draft.innerHTML = `
-      <div class="govt-form">
-        <div class="govt-form__head">
-          <b>FoSCoS Draft Application — ${escapeHtml(res.formType)}</b>
-          <span class="govt-form__stamp">Draft for Your Review · Not Submitted</span>
+    if (res.status === 'NEEDS_INFO') {
+      els.panes.draft.innerHTML = `
+        <div class="check-card">
+          <span class="check-icon check-icon--cond">?</span>
+          <b>Draft Form Waiting for Details</b>
+          <span class="badge-sm badge-sm--cond">Pending Info</span>
+          <small>Answer the quick questions above (or pick an example) to generate your FoSCoS Form A / Form B draft.</small>
         </div>
-        <div class="govt-form__grid">
-          <div class="govt-form__cell"><span>Business Name</span><strong>${escapeHtml(facts.name)}</strong></div>
-          <div class="govt-form__cell"><span>City & State</span><strong>${escapeHtml(facts.state)}</strong></div>
-          <div class="govt-form__cell"><span>License Type</span><strong>${escapeHtml(res.pathway)}</strong></div>
-          <div class="govt-form__cell"><span>Government Fee</span><strong>${escapeHtml(res.fee)}</strong></div>
-          <div class="govt-form__cell"><span>Food Activity (KOB)</span><strong>${escapeHtml(activityMap[facts.activity] || facts.activity)}</strong></div>
-          <div class="govt-form__cell"><span>Supply Area</span><strong>${escapeHtml(scopeMap[facts.scope] || facts.scope)}</strong></div>
-          <div class="govt-form__cell"><span>Yearly Sales</span><strong>${facts.turnover > 0 ? `₹${facts.turnover} Lakh` : 'Not provided'}</strong></div>
-          <div class="govt-form__cell"><span>Daily Output</span><strong>${facts.capacity > 0 ? `${facts.capacity} ${facts.activity === 'dairy' ? 'L / day' : 'kg / day'}` : 'Not provided'}</strong></div>
+      `;
+    } else {
+      const draftSummaryText = [
+        `FoSCoS DRAFT APPLICATION (${res.formType}) — FOR OWNER REVIEW ONLY (NOT SUBMITTED)`,
+        `Business Name: ${facts.name}`,
+        `City & State: ${facts.state}`,
+        `License Pathway: ${res.pathway}`,
+        `Government Fee: ${res.fee}`,
+        `Food Activity (KOB): ${activityMap[facts.activity] || facts.activity}`,
+        `Supply Area: ${scopeMap[facts.scope] || facts.scope}`,
+        `Yearly Sales: ₹${facts.turnover} Lakh`,
+        `Daily Output: ${facts.capacity > 0 ? `${facts.capacity} ${facts.activity === 'dairy' ? 'L / day' : 'kg / day'}` : 'Not applicable'}`,
+        `Official Source: ${res.citation || 'FSSAI Regulations, 2011'}`
+      ].join('\n');
+
+      els.panes.draft.innerHTML = `
+        <div class="govt-form">
+          <div class="govt-form__head">
+            <b>FoSCoS Draft Application — ${escapeHtml(res.formType)}</b>
+            <span class="govt-form__stamp">Draft for Your Review · Not Submitted</span>
+          </div>
+          <div class="govt-form__grid">
+            <div class="govt-form__cell"><span>Business Name</span><strong>${escapeHtml(facts.name)}</strong></div>
+            <div class="govt-form__cell"><span>City & State</span><strong>${escapeHtml(facts.state)}</strong></div>
+            <div class="govt-form__cell"><span>License Type</span><strong>${escapeHtml(res.pathway)}</strong></div>
+            <div class="govt-form__cell"><span>Government Fee</span><strong>${escapeHtml(res.fee)}</strong></div>
+            <div class="govt-form__cell"><span>Food Activity (KOB)</span><strong>${escapeHtml(activityMap[facts.activity] || facts.activity)}</strong></div>
+            <div class="govt-form__cell"><span>Supply Area</span><strong>${escapeHtml(scopeMap[facts.scope] || facts.scope)}</strong></div>
+            <div class="govt-form__cell"><span>Yearly Sales</span><strong>${facts.turnover > 0 ? `₹${facts.turnover} Lakh` : 'Not provided'}</strong></div>
+            <div class="govt-form__cell"><span>Daily Output</span><strong>${facts.capacity > 0 ? `${facts.capacity} ${facts.activity === 'dairy' ? 'L / day' : 'kg / day'}` : 'Not applicable'}</strong></div>
+          </div>
+          <div style="padding:12px 16px;background:#fbfcfd;border-top:1px solid rgb(31 48 56 / 0.08);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;color:var(--p-muted);">Schedule 4 hygiene self-declaration required on FoSCoS portal.</span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="vs-copy-draft-btn" class="btn btn--secondary" style="height:32px;padding:0 12px;font-size:12px;">Copy Draft</button>
+              <button type="button" id="vs-print-draft-btn" class="btn btn--primary" style="height:32px;padding:0 12px;font-size:12px;">Print Draft</button>
+            </div>
+          </div>
         </div>
-      </div>
-    `;
+      `;
+      const copyBtn = document.getElementById('vs-copy-draft-btn');
+      const printDraftBtn = document.getElementById('vs-print-draft-btn');
+      if (copyBtn) {
+        copyBtn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(draftSummaryText);
+            copyBtn.textContent = 'Copied!';
+            setTimeout(() => { copyBtn.textContent = 'Copy Draft'; }, 1500);
+          } catch {
+            copyBtn.textContent = 'Use Print Draft';
+          }
+        });
+      }
+      if (printDraftBtn) {
+        printDraftBtn.addEventListener('click', () => window.print());
+      }
+    }
 
     // 3. Human Mitra Help
     if (res.escalationBrief) {
