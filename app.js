@@ -188,6 +188,7 @@
     parseBtn: document.getElementById('vs-parse-btn'),
     docName: document.getElementById('vs-doc-name'),
     docMeta: document.getElementById('vs-doc-meta'),
+    docBtn: document.getElementById('vs-doc-btn'),
     docInput: document.getElementById('vs-doc-input'),
     readback: document.getElementById('vs-readback'),
     readbackText: document.getElementById('vs-readback-text'),
@@ -224,7 +225,8 @@
       draft: document.getElementById('pane-draft'),
       escalation: document.getElementById('pane-escalation')
     },
-    exportBtn: document.getElementById('vs-export-btn')
+    exportBtn: document.getElementById('vs-export-btn'),
+    printBtn: document.getElementById('vs-print-btn')
   };
 
   let currentLang = 'hinglish';
@@ -233,6 +235,7 @@
   let lastPack = null;
   let lastResult = null;
   let ruleStore = null;
+  let pendingVoiceFacts = null;
 
   async function loadOfficialRuleStore() {
     try {
@@ -250,7 +253,12 @@
   }
 
   function escapeHtml(str) {
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function logAudit(action, detail) {
@@ -261,6 +269,29 @@
   }
 
   let activeAudio = null;
+  let activeAudioUrl = null;
+  let ttsSeq = 0;
+  let ttsAbort = null;
+
+  function stopActiveAudio() {
+    ttsSeq++;
+    if (ttsAbort) {
+      ttsAbort.abort();
+      ttsAbort = null;
+    }
+    if (activeAudio) {
+      activeAudio.onended = activeAudio.onerror = null;
+      activeAudio.pause();
+      activeAudio = null;
+    }
+    if (activeAudioUrl) {
+      URL.revokeObjectURL(activeAudioUrl);
+      activeAudioUrl = null;
+    }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    els.speakBtn.classList.remove('is-speaking');
+    els.speakLabel.textContent = UI_STRINGS[currentLang].listen;
+  }
 
   function getBhashiniKey() {
     return (els.bhashiniKey && els.bhashiniKey.value.trim()) || sessionStorage.getItem('bhashini_key') || '';
@@ -287,33 +318,38 @@
   }
 
   async function speakText(text) {
-    if (activeAudio) {
-      activeAudio.pause();
-      activeAudio = null;
-    }
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    stopActiveAudio();
+    const mySeq = ttsSeq;
+    ttsAbort = new AbortController();
 
     els.speakBtn.classList.add('is-speaking');
     els.speakLabel.textContent = UI_STRINGS[currentLang].speaking;
 
     const resetBtn = () => {
+      if (mySeq !== ttsSeq) return;
+      if (activeAudioUrl) {
+        URL.revokeObjectURL(activeAudioUrl);
+        activeAudioUrl = null;
+      }
+      activeAudio = null;
       els.speakBtn.classList.remove('is-speaking');
       els.speakLabel.textContent = UI_STRINGS[currentLang].listen;
     };
 
-    // Only call Bhashini TTS proxy if a key is configured (avoids 400 console errors when running keyless)
     const key = getBhashiniKey();
     if (key) {
       try {
         const resp = await fetch('/api/bhashini/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Bhashini-Inference-Key': key },
-          body: JSON.stringify({ text, lang: currentLang })
+          body: JSON.stringify({ text, lang: currentLang }),
+          signal: ttsAbort.signal
         });
+        if (mySeq !== ttsSeq) return;
         if (resp.ok) {
           const data = await resp.json();
           const b64 = data?.pipelineResponse?.[0]?.audio?.[0]?.audioContent;
-          if (b64) {
+          if (b64 && mySeq === ttsSeq) {
             activeAudio = new Audio(`data:audio/wav;base64,${b64}`);
             activeAudio.onended = activeAudio.onerror = resetBtn;
             await activeAudio.play();
@@ -324,27 +360,28 @@
       } catch { /* fall back to keyless /api/tts */ }
     }
 
-    // Keyless natural Marathi / Hindi / English TTS via server.py (/api/tts)
+    if (mySeq !== ttsSeq) return;
     try {
       const resp = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, lang: currentLang })
+        body: JSON.stringify({ text, lang: currentLang }),
+        signal: ttsAbort.signal
       });
+      if (mySeq !== ttsSeq) return;
       if (resp.ok) {
         const blob = await resp.blob();
-        const url = URL.createObjectURL(blob);
-        activeAudio = new Audio(url);
-        activeAudio.onended = activeAudio.onerror = () => {
-          URL.revokeObjectURL(url);
-          resetBtn();
-        };
+        if (mySeq !== ttsSeq) return;
+        activeAudioUrl = URL.createObjectURL(blob);
+        activeAudio = new Audio(activeAudioUrl);
+        activeAudio.onended = activeAudio.onerror = resetBtn;
         await activeAudio.play();
         logAudit('VOICE_TTS', `Spoke response aloud (${currentLang})`);
         return;
       }
     } catch { /* fall back to browser speechSynthesis */ }
 
+    if (mySeq !== ttsSeq) return;
     if (!('speechSynthesis' in window)) {
       resetBtn();
       return;
@@ -396,6 +433,12 @@
         hi: 'क्या आपके पास दुकान का किरायानामा या मालिक की NOC है?',
         hinglish: 'Kya aapke paas dukaan ka Rent Agreement ya Owner NOC hai?',
         en: 'Do you have your shop rent agreement or owner NOC?'
+      },
+      idmatch: {
+        mr: 'तुमच्या आधार आणि पॅन कार्डवर नाव अगदी सारखे आहे का?',
+        hi: 'क्या आपके आधार और पैन कार्ड पर नाम बिल्कुल एक जैसा है?',
+        hinglish: 'Kya aapke Aadhaar aur PAN card par naam bilkul same hai?',
+        en: 'Is your name spelled identically on your Aadhaar and PAN card?'
       }
     };
 
@@ -442,8 +485,18 @@
         field: 'premises',
         question: qText.premises[currentLang],
         chips: [
-          { label: 'Yes, I have it', apply: () => { els.fPremises.value = 'present'; if (els.fIdmatch.value === 'unknown') els.fIdmatch.value = 'match'; } },
-          { label: 'No, it is missing', apply: () => { els.fPremises.value = 'missing'; if (els.fIdmatch.value === 'unknown') els.fIdmatch.value = 'match'; } }
+          { label: 'Yes, I have it', apply: () => { els.fPremises.value = 'present'; } },
+          { label: 'No, it is missing', apply: () => { els.fPremises.value = 'missing'; } }
+        ]
+      };
+    }
+    if (facts.idmatch === 'unknown') {
+      return {
+        field: 'idmatch',
+        question: qText.idmatch[currentLang],
+        chips: [
+          { label: 'Yes, exact same name', apply: () => { els.fIdmatch.value = 'match'; } },
+          { label: 'No, spelling differs', apply: () => { els.fIdmatch.value = 'mismatch'; } }
         ]
       };
     }
@@ -456,22 +509,24 @@
       return {
         status: 'NEEDS_INFO',
         statusLabel: 'Needs Business Info',
-        pathway: 'Tell me 3 quick facts first',
+        pathway: 'Tell me quick business facts first',
         fee: 'Pending missing info',
         formType: 'Waiting for answers',
         rules: [
           { cond: 'Yearly Sales', val: facts.turnover > 0 ? `₹${facts.turnover}L` : 'MISSING' },
           { cond: 'Supply Area', val: facts.scope !== 'unknown' ? facts.scope : 'MISSING' },
-          { cond: 'Shop Proof / NOC', val: facts.premises !== 'unknown' ? facts.premises : 'MISSING' }
+          { cond: 'Shop Proof / NOC', val: facts.premises !== 'unknown' ? facts.premises : 'MISSING' },
+          { cond: 'PAN & Aadhaar Match', val: facts.idmatch !== 'unknown' ? facts.idmatch : 'MISSING' }
         ],
         citation: 'FSSAI Licensing & Registration Regulations, 2011 · Pathway held until facts confirmed',
-        hash: 'SHA256: 8f4c91b2..e91a',
+        hash: 'SHA256: Verification pending',
         explanation: missingQ.question,
         missingQ,
         checklist: [
           { title: 'Yearly Sales & Daily Output', note: facts.turnover > 0 ? `₹${facts.turnover} Lakh/year` : 'Needed to check ₹12L / ₹20 Cr threshold.', state: facts.turnover > 0 ? 'Applicable · Confirmed' : 'Conditional · Needed', cls: facts.turnover > 0 ? 'ok' : 'cond', icon: facts.turnover > 0 ? '✓' : '?' },
-          { title: 'Supply Area (Local vs Inter-State)', note: facts.scope !== 'unknown' ? facts.scope : 'Needed to check if State License is mandatory.', state: facts.scope !== 'unknown' ? 'Applicable · Confirmed' : 'Conditional · Needed', cls: facts.scope !== 'unknown' ? 'ok' : 'cond', icon: facts.scope !== 'unknown' ? '✓' : '?' },
-          { title: 'Shop Rent Agreement or Owner NOC', note: facts.premises !== 'unknown' ? facts.premises : 'Needed before drafting application.', state: facts.premises !== 'unknown' ? 'Applicable · Confirmed' : 'Conditional · Needed', cls: facts.premises !== 'unknown' ? 'ok' : 'cond', icon: facts.premises !== 'unknown' ? '✓' : '?' }
+          { title: 'Supply Area (Local vs Inter-State)', note: facts.scope !== 'unknown' ? facts.scope : 'Needed to check if State/Central License applies.', state: facts.scope !== 'unknown' ? 'Applicable · Confirmed' : 'Conditional · Needed', cls: facts.scope !== 'unknown' ? 'ok' : 'cond', icon: facts.scope !== 'unknown' ? '✓' : '?' },
+          { title: 'Shop Rent Agreement or Owner NOC', note: facts.premises !== 'unknown' ? facts.premises : 'Needed before drafting application.', state: facts.premises !== 'unknown' ? 'Applicable · Confirmed' : 'Conditional · Needed', cls: facts.premises !== 'unknown' ? 'ok' : 'cond', icon: facts.premises !== 'unknown' ? '✓' : '?' },
+          { title: 'Aadhaar & PAN Name Match', note: facts.idmatch !== 'unknown' ? facts.idmatch : 'Needed to verify identity consistency.', state: facts.idmatch !== 'unknown' ? 'Applicable · Confirmed' : 'Conditional · Needed', cls: facts.idmatch !== 'unknown' ? 'ok' : 'cond', icon: facts.idmatch !== 'unknown' ? '✓' : '?' }
         ],
         escalationBrief: null,
         facts
@@ -485,8 +540,8 @@
     let fee = 'Verify on official FoSCoS schedule';
     let formType = 'Form A';
     let explainKey = 'basic';
-    let citation = 'FSSAI Licensing & Registration Regulations, 2011 · Schedule 1 & 2 · Effective 2024-04-01';
-    let hash = 'SHA256: 8f4c91b2..e91a';
+    let citation = 'FSSAI Licensing & Registration Regulations, 2011 · Schedule 1 & 2';
+    let hash = null;
 
     if (facts.idmatch === 'mismatch') {
       rules.push({ cond: 'PAN & Aadhaar Name Match', val: 'MISMATCH' });
@@ -514,8 +569,7 @@
         fee = 'Verify on official FoSCoS schedule';
         formType = 'Form B (Central)';
         explainKey = 'central';
-        citation = 'FSSAI Central Licensing Schedule I (Turnover > ₹20 Cr) · Effective 2024-04-01';
-        hash = 'SHA256: 3a7d04e1..c409';
+        citation = 'FSSAI Central Licensing Schedule I (Turnover > ₹20 Cr / Importers)';
       }
     } else if (facts.turnover > 12 || facts.scope === 'interstate' || capExceedsBasic) {
       rules.push({ cond: isDairy ? 'Turnover > ₹12L or Dairy > 500 L/d or Inter-State' : 'Sales > ₹12L or Capacity > 100 kg/d or Inter-State', val: `₹${facts.turnover}L · ${facts.capacity}/d · ${facts.scope}` });
@@ -524,8 +578,7 @@
         fee = 'Verify on official FoSCoS schedule';
         formType = 'Form B (State)';
         explainKey = 'state';
-        citation = 'FSSAI State Licensing Reg. 2.1.2 (₹12L–₹20 Cr / Inter-State) · Effective 2024-04-01';
-        hash = 'SHA256: 5c19a8f0..77b2';
+        citation = 'FSSAI State Licensing Reg. 2.1.2 (₹12L–₹20 Cr / Inter-State)';
       }
     } else {
       rules.push({ cond: isDairy ? 'Turnover ≤ ₹12L & Dairy ≤ 500 L/d & Local' : 'Sales ≤ ₹12L & Capacity ≤ 100 kg/d & Local', val: `₹${facts.turnover}L · ${facts.capacity}/day` });
@@ -541,6 +594,10 @@
     } else {
       rules.push({ cond: 'Shop Rent Agreement / NOC', val: 'PRESENT' });
     }
+
+    const unitLabel = isDairy ? 'L/day' : 'kg/day';
+    const basicLimitText = isDairy ? '≤500 L/day dairy' : '≤100 kg/day';
+    const needsFormB = facts.turnover > 12 || capExceedsBasic || facts.scope !== 'local';
 
     const checklist = [
       {
@@ -559,31 +616,37 @@
       },
       {
         title: 'Yearly Sales & Daily Output Declaration',
-        note: `₹${facts.turnover} Lakh/year · ${facts.capacity} kg/day` + (facts.capacity > 100 && facts.turnover <= 12 ? ' (Does not meet ≤100 kg/day Basic limit → State License)' : ''),
+        note: `₹${facts.turnover} Lakh/year · ${facts.capacity} ${unitLabel}` + (capExceedsBasic && facts.turnover <= 12 ? ` (Does not meet ${basicLimitText} Basic limit → State License)` : ''),
         state: 'Applicable · Confirmed',
         cls: 'ok',
         icon: '✓'
       },
       {
         title: 'Water Test Report & Food Safety Plan',
-        note: (facts.turnover > 12 || facts.capacity > 100 || facts.scope !== 'local') ? 'Mandatory for State / Central Form B.' : 'Not required for Basic Form A.',
-        state: (facts.turnover > 12 || facts.capacity > 100 || facts.scope !== 'local') ? 'Conditional · Form B' : 'Inapplicable',
-        cls: (facts.turnover > 12 || facts.capacity > 100 || facts.scope !== 'local') ? 'cond' : 'ok',
-        icon: (facts.turnover > 12 || facts.capacity > 100 || facts.scope !== 'local') ? '•' : '—'
+        note: needsFormB ? 'Mandatory for State / Central Form B.' : 'Not required for Basic Form A.',
+        state: needsFormB ? 'Conditional · Form B' : 'Inapplicable',
+        cls: needsFormB ? 'cond' : 'ok',
+        icon: needsFormB ? '•' : '—'
       }
     ];
 
+    const escalationReason = facts.idmatch === 'mismatch'
+      ? 'Name mismatch between PAN and Aadhaar'
+      : facts.scope === 'import_export'
+        ? 'Import / Export activity requires Central License Schedule 1 assessment'
+        : dairyCentralCap
+          ? 'Dairy processing capacity exceeds 50,000 L/day State ceiling'
+          : 'Yearly sales exceed ₹20 Crore with overlapping food categories';
+
     const escalationBrief = status === 'UNRESOLVED'
       ? {
-          reason: facts.idmatch === 'mismatch'
-            ? 'Name mismatch between PAN and Aadhaar'
-            : 'Yearly sales exceed ₹20 Crore with overlapping food categories',
+          reason: escalationReason,
           helper: 'District Food Safety Mitra / FSSAI Helpdesk',
           steps: [
             'Do not pay government fees until details are verified.',
             facts.idmatch === 'mismatch'
               ? 'Carry both PAN and Aadhaar to your nearest Food Safety Mitra or update spelling first.'
-              : 'Ask the Regional Officer to confirm your primary Kind of Business (KOB) code under Schedule I.'
+              : 'Ask the Regional Officer to confirm your primary Kind of Business (KOB) code under Schedule 1.'
           ]
         }
       : null;
@@ -745,8 +808,8 @@
           <div class="govt-form__cell"><span>Government Fee</span><strong>${escapeHtml(res.fee)}</strong></div>
           <div class="govt-form__cell"><span>Food Activity (KOB)</span><strong>${escapeHtml(activityMap[facts.activity] || facts.activity)}</strong></div>
           <div class="govt-form__cell"><span>Supply Area</span><strong>${escapeHtml(scopeMap[facts.scope] || facts.scope)}</strong></div>
-          <div class="govt-form__cell"><span>Yearly Sales</span><strong>₹${facts.turnover} Lakh</strong></div>
-          <div class="govt-form__cell"><span>Daily Output</span><strong>${facts.capacity} kg / day</strong></div>
+          <div class="govt-form__cell"><span>Yearly Sales</span><strong>${facts.turnover > 0 ? `₹${facts.turnover} Lakh` : 'Not provided'}</strong></div>
+          <div class="govt-form__cell"><span>Daily Output</span><strong>${facts.capacity > 0 ? `${facts.capacity} ${facts.activity === 'dairy' ? 'L / day' : 'kg / day'}` : 'Not provided'}</strong></div>
         </div>
       </div>
     `;
@@ -813,22 +876,37 @@
 
   function setLanguage(lang) {
     currentLang = lang;
-    els.langPills.forEach(p => p.classList.toggle('is-active', p.dataset.lang === lang));
+    els.langPills.forEach(p => {
+      const on = p.dataset.lang === lang;
+      p.classList.toggle('is-active', on);
+      p.setAttribute('aria-pressed', String(on));
+    });
     els.promptLabel.textContent = UI_STRINGS[lang].prompt;
     els.speakLabel.textContent = UI_STRINGS[lang].listen;
     if (SCENARIOS[currentScenario]?.utterances?.[lang]) {
-      els.utterance.value = SCENARIOS[currentScenario].utterances[lang];
+      const prevVals = Object.values(SCENARIOS[currentScenario].utterances);
+      if (!els.utterance.value.trim() || prevVals.includes(els.utterance.value)) {
+        els.utterance.value = SCENARIOS[currentScenario].utterances[lang];
+      }
     }
     logAudit('LANG_SWITCH', lang);
     render();
-    if (lastResult) speakText(`${lastResult.pathway}. ${lastResult.explanation}`);
+    if (lastResult) {
+      const msg = lastResult.status === 'NEEDS_INFO' ? lastResult.explanation : `${lastResult.pathway}. ${lastResult.explanation}`;
+      speakText(msg);
+    }
   }
 
   function loadScenario(key, autoSpeak = false) {
     const s = SCENARIOS[key];
     if (!s) return;
+    pendingVoiceFacts = null;
     currentScenario = key;
-    els.scBtns.forEach(b => b.classList.toggle('is-active', b.dataset.scenario === key));
+    els.scBtns.forEach(b => {
+      const on = b.dataset.scenario === key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
     els.fName.value = s.name;
     els.fState.value = s.state;
     els.fTurnover.value = s.turnover;
@@ -850,41 +928,92 @@
     logAudit('EXAMPLE_LOAD', key);
     render();
     if (autoSpeak && lastResult) {
-      const msg = s.readbackNeeded ? s.readbackMsg : `${lastResult.pathway}. ${lastResult.explanation}`;
+      const msg = s.readbackNeeded ? s.readbackMsg : (lastResult.status === 'NEEDS_INFO' ? lastResult.explanation : `${lastResult.pathway}. ${lastResult.explanation}`);
       speakText(msg);
     }
   }
 
-  function parseUtterance() {
-    const text = els.utterance.value.toLowerCase();
+  function normalizeDevanagariDigits(str) {
+    return String(str).replace(/[\u0966-\u096F]/g, ch => String(ch.charCodeAt(0) - 0x0966));
+  }
+
+  function extractFactsFromText(rawText) {
+    const text = normalizeDevanagariDigits(rawText).toLowerCase();
+    const extracted = {};
+    const summaryParts = [];
+
     const croreMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:crore|cr|करोड़|कोटी)/i);
     const lakhMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:lakh|lac|लाख)/i);
     if (croreMatch) {
-      els.fTurnover.value = Math.round(parseFloat(croreMatch[1]) * 100);
+      extracted.turnover = Math.round(parseFloat(croreMatch[1]) * 100);
+      summaryParts.push(`₹${croreMatch[1]} Cr sales`);
     } else if (lakhMatch) {
-      els.fTurnover.value = Math.round(parseFloat(lakhMatch[1]));
-    }
-    if (/interstate|inter-state|b2b|gujarat|outside|इतर|दूसरे राज्य/i.test(text)) {
-      els.fScope.value = 'interstate';
-    } else if (/export|import/i.test(text)) {
-      els.fScope.value = 'import_export';
-    }
-    if (/dairy|milk|chilling|डेअरी|डेयरी/i.test(text)) {
-      els.fActivity.value = 'dairy';
-    } else if (/repack|pack|पॅकिंग|पैकिंग/i.test(text)) {
-      els.fActivity.value = 'repacker';
-    }
-    if (/missing|nahi|नहीं|नाही|noc/i.test(text)) {
-      els.fPremises.value = 'missing';
-    }
-    if (/mismatch|alag|वेगळे|अलग/i.test(text)) {
-      els.fIdmatch.value = 'mismatch';
+      extracted.turnover = Math.round(parseFloat(lakhMatch[1]));
+      summaryParts.push(`₹${lakhMatch[1]} Lakh sales`);
     }
 
-    els.readbackText.textContent = `I heard: ₹${els.fTurnover.value} Lakh yearly sales. Please confirm if this is right.`;
+    const capMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:kg|kilo|किलो|litre|liter|ltr|लीटर)/i);
+    if (capMatch) {
+      extracted.capacity = Math.round(parseFloat(capMatch[1]));
+      summaryParts.push(`${extracted.capacity}/day output`);
+    }
+
+    if (/interstate|inter-state|b2b|gujarat|outside|इतर|दूसरे राज्य/i.test(text)) {
+      extracted.scope = 'interstate';
+      summaryParts.push('Inter-state supply');
+    } else if (/export|import/i.test(text)) {
+      extracted.scope = 'import_export';
+      summaryParts.push('Import/Export');
+    } else if (/local|पुण्यात|पुणे|pune|satara|kolhapur|ratnagiri/i.test(text)) {
+      extracted.scope = 'local';
+    }
+
+    if (/dairy|milk|chilling|डेअरी|डेयरी/i.test(text)) {
+      extracted.activity = 'dairy';
+      summaryParts.push('Dairy');
+    } else if (/repack|pack|पॅकिंग|पैकिंग/i.test(text)) {
+      extracted.activity = 'repacker';
+      summaryParts.push('Repacking');
+    } else if (/retail|kirana|shop|दुकान/i.test(text)) {
+      extracted.activity = 'retailer';
+      summaryParts.push('Retail');
+    } else if (/restaurant|hotel|cater|हॉटेल|रेस्टॉरंट/i.test(text)) {
+      extracted.activity = 'restaurant';
+      summaryParts.push('Restaurant');
+    }
+
+    if (/(?:no|without|missing|nahi|नाही|नहीं)\s+(?:rent|noc|agreement)|(?:rent|noc|agreement)\s+(?:missing|nahi|नाही|नहीं|अजून नाही)/i.test(text)) {
+      extracted.premises = 'missing';
+      summaryParts.push('Shop proof missing');
+    }
+    if (/mismatch|alag|वेगळे|अलग/i.test(text)) {
+      extracted.idmatch = 'mismatch';
+      summaryParts.push('ID name mismatch');
+    }
+
+    return { extracted, summaryParts };
+  }
+
+  function applyPendingFacts() {
+    if (!pendingVoiceFacts) return;
+    if (pendingVoiceFacts.turnover !== undefined) els.fTurnover.value = pendingVoiceFacts.turnover;
+    if (pendingVoiceFacts.capacity !== undefined) els.fCapacity.value = pendingVoiceFacts.capacity;
+    if (pendingVoiceFacts.scope !== undefined) els.fScope.value = pendingVoiceFacts.scope;
+    if (pendingVoiceFacts.activity !== undefined) els.fActivity.value = pendingVoiceFacts.activity;
+    if (pendingVoiceFacts.premises !== undefined) els.fPremises.value = pendingVoiceFacts.premises;
+    if (pendingVoiceFacts.idmatch !== undefined) els.fIdmatch.value = pendingVoiceFacts.idmatch;
+    pendingVoiceFacts = null;
+  }
+
+  function parseUtterance() {
+    const { extracted, summaryParts } = extractFactsFromText(els.utterance.value);
+    pendingVoiceFacts = Object.keys(extracted).length > 0 ? extracted : null;
+
+    els.readbackText.textContent = summaryParts.length > 0
+      ? `I heard: ${summaryParts.join(' · ')}. Click Confirm to update your profile.`
+      : 'No numbers or business changes detected. Edit details on the left or click Confirm to proceed.';
     els.readback.classList.remove('is-hidden');
-    logAudit('BHASHINI_ASR', `Parsed voice/text input`);
-    render();
+    logAudit('BHASHINI_ASR', `Staged voice/text input (${summaryParts.length} facts)`);
   }
 
   // Events
@@ -896,29 +1025,36 @@
 
   els.parseBtn.addEventListener('click', () => {
     parseUtterance();
-    if (lastResult) speakText(`${els.readbackText.textContent} ${lastResult.explanation}`);
+    speakText(els.readbackText.textContent);
   });
   els.confirmBtn.addEventListener('click', () => {
+    applyPendingFacts();
     els.readback.classList.add('is-hidden');
     logAudit('READBACK_OK', 'Business owner confirmed details');
     render();
-    if (lastResult) speakText(`${lastResult.pathway}. ${lastResult.explanation}`);
+    if (lastResult) {
+      const msg = lastResult.status === 'NEEDS_INFO' ? lastResult.explanation : `${lastResult.pathway}. ${lastResult.explanation}`;
+      speakText(msg);
+    }
   });
   els.clarifyBtn.addEventListener('click', () => {
     speakText(els.readbackText.textContent);
   });
 
   els.speakBtn.addEventListener('click', () => {
-    if (window.speechSynthesis && window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel();
-      els.speakBtn.classList.remove('is-speaking');
-      els.speakLabel.textContent = UI_STRINGS[currentLang].listen;
+    if (activeAudio || (window.speechSynthesis && window.speechSynthesis.speaking)) {
+      stopActiveAudio();
       return;
     }
     if (lastResult) {
-      speakText(`${lastResult.pathway}. ${lastResult.explanation}`);
+      const msg = lastResult.status === 'NEEDS_INFO' ? lastResult.explanation : `${lastResult.pathway}. ${lastResult.explanation}`;
+      speakText(msg);
     }
   });
+
+  if (els.docBtn && els.docInput) {
+    els.docBtn.addEventListener('click', () => els.docInput.click());
+  }
 
   els.docInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
@@ -938,6 +1074,13 @@
       logAudit('DOC_EMPTY', file.name);
       return;
     }
+    const maxBytes = ext === 'txt' ? 256 * 1024 : 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      els.docName.textContent = `File too large: ${file.name}`;
+      els.docMeta.textContent = `Exceeds maximum size (${ext === 'txt' ? '256 KB' : '5 MB'}).`;
+      logAudit('DOC_TOO_LARGE', file.name);
+      return;
+    }
 
     els.docName.textContent = `Paper Attached: ${file.name}`;
     if (ext === 'txt') {
@@ -949,10 +1092,14 @@
           return;
         }
         els.utterance.value = content.slice(0, 220);
+        const { extracted, summaryParts } = extractFactsFromText(content);
+        pendingVoiceFacts = Object.keys(extracted).length > 0 ? extracted : null;
         els.docMeta.textContent = `Read ${content.length} chars from ${file.name}. Confirm extracted facts above before deciding.`;
-        els.readbackText.textContent = `Extracted text from ${file.name}: "${content.slice(0, 90)}...". Click Confirm to apply to your profile.`;
+        els.readbackText.textContent = summaryParts.length > 0
+          ? `Extracted from ${file.name}: ${summaryParts.join(' · ')}. Click Confirm to apply.`
+          : `Extracted text from ${file.name}: "${content.slice(0, 90)}...". Click Confirm to proceed.`;
         els.readback.classList.remove('is-hidden');
-        logAudit('DOC_TEXT_READ', `${file.name} queued for confirmation`);
+        logAudit('DOC_TEXT_READ', `${file.name} staged for confirmation`);
       };
       reader.onerror = () => {
         els.docMeta.textContent = 'Could not read document. Please try another file or use voice/text input.';
@@ -1014,14 +1161,24 @@
     });
   }
 
-  // Tabs
+  // Tabs with full ARIA state
   els.tabs.forEach(tab => {
     tab.addEventListener('click', () => {
       const target = tab.dataset.tab;
-      els.tabs.forEach(t => t.classList.toggle('is-active', t === tab));
-      Object.entries(els.panes).forEach(([k, p]) => p.classList.toggle('is-active', k === target));
+      els.tabs.forEach(t => {
+        const on = t === tab;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', String(on));
+      });
+      Object.entries(els.panes).forEach(([k, p]) => {
+        p.classList.toggle('is-active', k === target);
+      });
     });
   });
+
+  if (els.printBtn) {
+    els.printBtn.addEventListener('click', () => window.print());
+  }
 
   // Export JSON
   els.exportBtn.addEventListener('click', () => {
@@ -1032,7 +1189,7 @@
     a.href = url;
     a.download = 'vyaparsaathi-readiness-pack.json';
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     logAudit('EXPORT_PACK', 'Downloaded Readiness Pack JSON');
   });
 

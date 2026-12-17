@@ -195,6 +195,22 @@
   background: transparent;
   padding: 2px 0;
 }
+.vs-utterance-input:focus-visible {
+  outline: 2px solid var(--p-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .vs-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 .vs-quick-cases {
@@ -711,7 +727,7 @@
         </div>
 
         <!-- Read-Back Confirmation Gate -->
-        <div class="vs-readback is-hidden" id="vs-readback">
+        <div class="vs-readback is-hidden" id="vs-readback" aria-live="polite">
           <div class="vs-readback__msg">
             <strong id="vs-readback-title">Please confirm what I heard:</strong>
             <span id="vs-readback-text">Annual sales ₹42 Lakh and selling outside Maharashtra. Is this right?</span>
@@ -784,16 +800,14 @@
             <div class="doc-upload-card">
               <b id="vs-doc-name">Paper Attached: Turnover_Note.pdf</b>
               <span id="vs-doc-meta">Address and yearly sales read clearly.</span>
-              <label class="btn btn--secondary" style="height:36px;padding:0 14px;font-size:13px;cursor:pointer;justify-self:start;">
-                Upload Bill / ID Photo
-                <input id="vs-doc-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" hidden>
-              </label>
+              <button type="button" id="vs-doc-btn" class="btn btn--secondary" style="height:36px;padding:0 14px;font-size:13px;justify-self:start;">Upload Bill / ID Photo</button>
+              <input id="vs-doc-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" class="sr-only" aria-label="Upload Bill or ID Photo">
             </div>
           </div>
 
           <!-- Right: Plain-Language Outcome + Deliverables -->
           <div class="vs-right">
-            <div class="outcome-card outcome-card--applicable" id="vs-outcome-card">
+            <div class="outcome-card outcome-card--applicable" id="vs-outcome-card" aria-live="polite">
               <div class="outcome-top">
                 <span class="status-pill status-pill--applicable" id="vs-status-pill">Ready to Prepare</span>
                 <button type="button" class="speak-btn" id="vs-speak-btn">
@@ -820,14 +834,14 @@
             </div>
 
             <div class="vs-tabs" role="tablist">
-              <button type="button" class="vs-tab is-active" data-tab="checklist">1. Papers Needed</button>
-              <button type="button" class="vs-tab" data-tab="draft">2. Draft Form Preview</button>
-              <button type="button" class="vs-tab" data-tab="escalation">3. Human Mitra Help</button>
+              <button type="button" role="tab" id="tab-checklist" aria-selected="true" aria-controls="pane-checklist" class="vs-tab is-active" data-tab="checklist">1. Papers Needed</button>
+              <button type="button" role="tab" id="tab-draft" aria-selected="false" aria-controls="pane-draft" class="vs-tab" data-tab="draft">2. Draft Form Preview</button>
+              <button type="button" role="tab" id="tab-escalation" aria-selected="false" aria-controls="pane-escalation" class="vs-tab" data-tab="escalation">3. Human Mitra Help</button>
             </div>
 
-            <div class="vs-pane is-active" id="pane-checklist"></div>
-            <div class="vs-pane" id="pane-draft"></div>
-            <div class="vs-pane" id="pane-escalation"></div>
+            <div class="vs-pane is-active" role="tabpanel" id="pane-checklist" aria-labelledby="tab-checklist"></div>
+            <div class="vs-pane" role="tabpanel" id="pane-draft" aria-labelledby="tab-draft"></div>
+            <div class="vs-pane" role="tabpanel" id="pane-escalation" aria-labelledby="tab-escalation"></div>
           </div>
         </div>
 
@@ -850,13 +864,14 @@
             <div class="audit-box">
               <b>Bhashini Voice + LLM Explainer + Audit Log</b>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <input id="vs-bhashini-key" type="password" placeholder="Paste Bhashini Inference API Key (optional)" style="flex:1;min-width:200px;height:34px;padding:0 10px;border:1px solid rgb(31 48 56 / 0.18);border-radius:6px;font-size:12px;">
+                <label for="vs-bhashini-key" class="sr-only">Bhashini Inference API Key (optional)</label>
+                <input id="vs-bhashini-key" type="password" placeholder="Paste Bhashini Inference API Key (optional)" autocomplete="off" style="flex:1;min-width:200px;height:34px;padding:0 10px;border:1px solid rgb(31 48 56 / 0.18);border-radius:6px;font-size:12px;">
                 <button type="button" id="vs-save-key-btn" class="btn btn--secondary" style="height:34px;padding:0 12px;font-size:12px;">Connect Bhashini</button>
               </div>
               <div id="vs-audit-log" class="audit-log-pre" style="display:grid;gap:3px;"></div>
               <div style="display:flex;gap:8px;margin-top:6px;">
                 <button type="button" id="vs-export-btn" class="btn btn--secondary" style="height:34px;padding:0 14px;font-size:12px;">Download Readiness Pack (JSON)</button>
-                <button type="button" onclick="window.print()" class="btn btn--secondary" style="height:34px;padding:0 14px;font-size:12px;">Print Summary</button>
+                <button type="button" id="vs-print-btn" class="btn btn--secondary" style="height:34px;padding:0 14px;font-size:12px;">Print Summary</button>
               </div>
             </div>
           </div>
