@@ -210,6 +210,7 @@
     ragExplain: document.getElementById('vs-rag-explain'),
     feeText: document.getElementById('vs-fee-text'),
     formText: document.getElementById('vs-form-text'),
+    complianceText: document.getElementById('vs-compliance-text'),
     ruleTrace: document.getElementById('vs-rule-trace'),
     ragCitation: document.getElementById('vs-rag-citation'),
     ragHash: document.getElementById('vs-rag-hash'),
@@ -702,6 +703,15 @@
     els.ragExplain.textContent = res.explanation;
     els.feeText.textContent = res.fee;
     els.formText.textContent = res.formType;
+    if (els.complianceText) {
+      els.complianceText.textContent = res.status === 'APPLICABLE'
+        ? 'Eligible · Draft ready (Owner submits on FoSCoS)'
+        : res.status === 'CONDITIONAL'
+          ? 'Conditional · Missing required paper'
+          : res.status === 'UNRESOLVED'
+            ? 'Hold · Needs Human Mitra / Officer check'
+            : 'Pending · Answer questions above';
+    }
 
     // Guided 1-tap question chips when facts are missing
     if (res.missingQ) {
@@ -1183,8 +1193,9 @@
         return;
       }
       els.utterance.value = t;
-      if (els.voiceStatus) els.voiceStatus.textContent = `Heard: "${t}" — confirm details below.`;
       parseUtterance();
+      if (els.voiceStatus) els.voiceStatus.textContent = `Heard: "${t}" — click "Confirm & Show Result" below.`;
+      speakText(els.readbackText.textContent);
     };
     rec.onend = () => els.micBtn.classList.remove('is-listening');
     rec.onerror = (ev) => {
