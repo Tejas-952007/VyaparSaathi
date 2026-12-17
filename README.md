@@ -2,6 +2,17 @@
 
 Voice-first Government Interface Navigator for Indian MSMEs (FSSAI Food Business Registration & Licensing), built for **EY Techathon 7.0 — Challenge III (AI for Every Business)**.
 
+## UI Preview
+
+### Voice-First Landing & Marathi Intake Preview
+![VyaparSaathi Hero UI](docs/screenshots/ui_hero_desktop.png)
+
+### Live Voice Navigator, Deterministic Rules & Official Evidence
+![VyaparSaathi Voice Navigator Workbench](docs/screenshots/ui_workbench_verified.png)
+
+### Mobile View (390px)
+<img src="docs/screenshots/fix4_mobile.png" alt="VyaparSaathi Mobile UI" width="360">
+
 ## Key Features
 - **Voice-First Multilingual Intake (`मराठी`, `हिन्दी`, `Hinglish`, `English`)**: Guided Q&A that asks for missing business facts before determining any regulatory pathway, with spoken audio responses via `/api/tts` (and optional Bhashini API proxy in `server.py`).
 - **Deterministic FSSAI Rules Engine (`app.js`, `evidence.js`)**: Evaluates Petty Registration (`Form A`), State License (`Form B`), Central License (`Schedule 1`), dairy/manufacturing capacity limits, and missing document states without LLM guesswork.
