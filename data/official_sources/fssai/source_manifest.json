@@ -1,0 +1,55 @@
+{
+  "manifest_version": "1.0",
+  "jurisdiction": "India (Central / State FSSAI)",
+  "last_verified_date": "2026-12-17",
+  "sources": [
+    {
+      "source_id": "FSSAI_GAZETTE_2011",
+      "source_title": "Food Safety and Standards (Licensing and Registration of Food Businesses) Regulations, 2011",
+      "authority": "Food Safety and Standards Authority of India (Ministry of Health and Family Welfare)",
+      "official_url": "https://www.fssai.gov.in/upload/uploadfiles/files/Licensing_Regulations.pdf",
+      "document_type": "Gazette of India Extraordinary PDF (Part III - Sec. 4)",
+      "notification_number": "F.No. 2-15015/30/2010",
+      "publication_date": "2011-08-01",
+      "effective_date": "2011-08-05",
+      "retrieval_date": "2026-12-17",
+      "document_sha256": "d8d11c6b79f9f0453b43f86b833b0dd9240adeeea7e3a4b22114b47e2d116612",
+      "byte_size": 174029,
+      "verification_status": "verified",
+      "local_document_path": "data/official_sources/fssai/regulations/Licensing_Regulations_2011.pdf",
+      "extracted_text_path": "data/official_sources/fssai/extracted_text/Licensing_Regulations_2011.txt"
+    },
+    {
+      "source_id": "FOSCOS_KOB_ELIGIBILITY",
+      "source_title": "FoSCoS Kind of Business (KoB) Eligibility Criteria",
+      "authority": "Food Safety and Standards Authority of India (FoSCoS Portal)",
+      "official_url": "https://foscos.fssai.gov.in/assets/docs/KindofBusinessEligibilityLatest.pdf",
+      "document_type": "Official Portal Eligibility Matrix PDF",
+      "notification_number": null,
+      "publication_date": null,
+      "effective_date": null,
+      "retrieval_date": "2026-12-17",
+      "document_sha256": "5eb0bac9cc610e2cbab297a2c8225eeec070394a43401dca28da78f6d0fe1763",
+      "byte_size": 548638,
+      "verification_status": "verified",
+      "local_document_path": "data/official_sources/fssai/regulations/KindofBusinessEligibilityLatest.pdf",
+      "extracted_text_path": "data/official_sources/fssai/extracted_text/KindofBusinessEligibilityLatest.txt"
+    },
+    {
+      "source_id": "FSSAI_REGULATIONS_PORTAL",
+      "source_title": "FSSAI Regulations Index Page",
+      "authority": "Food Safety and Standards Authority of India",
+      "official_url": "https://www.fssai.gov.in/cms/food-safety-and-standards-regulations.php",
+      "document_type": "SPA HTML Shell (client-rendered)",
+      "notification_number": null,
+      "publication_date": null,
+      "effective_date": null,
+      "retrieval_date": "2026-12-17",
+      "document_sha256": "be57dc7b95932abc0dccfcb52994d5759051743e3cba5ae301dd61e38aa45f5e",
+      "byte_size": 754,
+      "verification_status": "pending",
+      "local_document_path": "data/official_sources/fssai/regulations/fssai_regulations_index.html",
+      "notes": "Returned client-side SPA HTML shell; subsequent amendment PDFs require browser JS rendering to enumerate."
+    }
+  ]
+}
